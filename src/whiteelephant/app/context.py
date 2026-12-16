@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from whiteelephant import db
-from whiteelephant.models import Gift, Phase, Player, Turn
+from whiteelephant.models import Gift, Phase, Player, Turn, game_problems
 
 
 @dataclass
@@ -23,6 +23,11 @@ class Ctx:
             phase=db.phase(),
             lock_on=db.lock_enabled(),
         )
+
+    @property
+    def problems(self) -> list[str]:
+        """Why the game shouldn't be ended yet (players without a gift, wrapped gifts, ...)."""
+        return game_problems(self.players, self.gifts)
 
     @property
     def id_by_name(self) -> dict[str, int]:

@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from whiteelephant.errors import RuleError
 from whiteelephant.models import Gift, Player, PlayerCreate
 
+from . import settings
 from .session import session
 from .turns import load_queue
 
@@ -16,6 +17,8 @@ def enroll(name: str, hint: str) -> int:
     except ValidationError:
         raise RuleError("Name is required.") from None
     with session() as s:
+        if not settings.phase(s).is_main:
+            raise RuleError("Enrollment is closed once the final round has started.")
         player = Player(name=new.name)
         s.add(player)
         try:

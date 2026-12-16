@@ -25,7 +25,7 @@ def shuffle_pending() -> None:
 
 
 def insert_turn(player_id: int, mode: InsertMode | str) -> None:
-    """Manually add a turn before, after, or in place of the current turn."""
+    """Manually add a turn before or after the current turn."""
     try:
         mode = InsertMode(mode)
     except ValueError:
@@ -33,7 +33,4 @@ def insert_turn(player_id: int, mode: InsertMode | str) -> None:
     with session() as s:
         if settings.phase(s).is_over:
             raise RuleError("The game is over.")
-        new, removed = load_queue(s).insert(player_id, mode)
-        if removed:
-            s.delete(removed)
-        s.add(new)
+        s.add(load_queue(s).insert(player_id, mode))

@@ -24,7 +24,7 @@ def render() -> None:
     with left:
         turn_order.render(ctx)
         st.divider()
-        enroll.render()
+        enroll.render(ctx)
         admin.render(ctx)
     with mid:
         grid.render(ctx)

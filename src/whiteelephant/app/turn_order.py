@@ -6,6 +6,7 @@ from whiteelephant import db
 from whiteelephant.models import Phase, TurnKind
 
 from .context import Ctx
+from .formatting import esc
 from .state import run
 
 
@@ -27,9 +28,9 @@ def render(ctx: Ctx) -> None:
     for i, t in enumerate(pending):
         match i:
             case 0:
-                st.markdown(f"### 👉 {t.name}{_tag(t.kind)}")
+                st.markdown(f"### 👉 {esc(t.name)}{_tag(t.kind)}")
             case _:
-                st.markdown(f"{i + 1}. {t.name}{_tag(t.kind)}")
+                st.markdown(f"{i + 1}. {esc(t.name)}{_tag(t.kind)}")
 
     if pending:
         c1, c2 = st.columns(2)
@@ -44,7 +45,8 @@ def render(ctx: Ctx) -> None:
         with st.expander(f"Completed turns ({len(ctx.done)})"):
             st.markdown(
                 "\n".join(
-                    f"- {t.name}" + (" ↩" if t.kind == TurnKind.STEAL else "") for t in ctx.done
+                    f"- {esc(t.name)}" + (" ↩" if t.kind == TurnKind.STEAL else "")
+                    for t in ctx.done
                 )
             )
 
@@ -57,7 +59,14 @@ def _phase_controls(ctx: Ctx) -> None:
                 "swap for any opened gift (Steal) or skip. Anyone who loses a gift goes next and "
                 "may steal from someone not yet stolen from (✋). No steal limit."
             )
-            sure = st.checkbox("Confirm", key="confirm_end")
+            problems = ctx.problems
+            if problems:
+                st.warning(
+                    "**The game isn't in a finished state:**\n\n"
+                    + "\n".join(f"- {p}" for p in problems)
+                    + "\n\nFix it with *Insert turn*, *Steal* or *Save*, or end the game anyway."
+                )
+            sure = st.checkbox("End anyway" if problems else "Confirm", key="confirm_end")
             if st.button("End the game", disabled=not sure):
                 run(db.end_game, ok="Game over!")
         case Phase.OVER:

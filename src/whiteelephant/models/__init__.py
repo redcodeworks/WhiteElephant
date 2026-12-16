@@ -1,5 +1,6 @@
 """Data models: SQLModel tables (pydantic + SQLAlchemy), pydantic input schemas, game rules."""
 
+from .audit import game_problems
 from .enums import InsertMode, Phase, StealBlock, TurnKind
 from .gift import Gift
 from .player import Player
@@ -20,4 +21,5 @@ __all__ = [
     "Turn",
     "TurnKind",
     "TurnQueue",
+    "game_problems",
 ]

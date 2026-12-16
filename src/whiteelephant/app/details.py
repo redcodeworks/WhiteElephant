@@ -6,7 +6,16 @@ from whiteelephant import config, db
 from whiteelephant.models import Gift, GiftEdit, StealBlock, Turn
 
 from .context import Ctx
+from .formatting import esc
 from .state import run
+
+
+def _seed(key: str, value: str, options: list[str] | None = None) -> None:
+    """Set a widget's state once; re-seed if the stored value is no longer a valid choice."""
+    if key not in st.session_state or (
+        options is not None and st.session_state[key] not in options
+    ):
+        st.session_state[key] = value
 
 
 def render(ctx: Ctx) -> None:
@@ -17,28 +26,23 @@ def render(ctx: Ctx) -> None:
         return
 
     opts = ["", *ctx.names]
-    gifter = st.selectbox(
-        "Gifter",
-        opts,
-        index=opts.index(g.gifter_name) if g.gifter_name in opts else 0,
-        key=f"gifter_{g.id}",
-    )
-    hint = st.text_area("Hint", g.hint, key=f"hint_{g.id}", height=90)
-    desc = st.text_input("Item description", g.description, key=f"desc_{g.id}")
-    owner = st.selectbox(
-        "Current owner",
-        opts,
-        index=opts.index(g.owner_name) if g.owner_name in opts else 0,
-        key=f"owner_{g.id}_{g.owner_name}",
-    )
+    owner_key = f"owner_{g.id}_{g.owner_name}"
+    _seed(f"gifter_{g.id}", g.gifter_name or "", opts)
+    _seed(f"hint_{g.id}", g.hint)
+    _seed(f"desc_{g.id}", g.description)
+    _seed(owner_key, g.owner_name or "", opts)
+    gifter = st.selectbox("Gifter", opts, key=f"gifter_{g.id}")
+    hint = st.text_area("Hint", key=f"hint_{g.id}", height=90)
+    desc = st.text_input("Item description", key=f"desc_{g.id}")
+    owner = st.selectbox("Current owner", opts, key=owner_key)
     limit = f" / {config.MAX_STEALS}" if ctx.lock_on and ctx.phase.is_main else ""
-    prev = f" · previously held by {g.prev_owner_name}" if g.prev_owner_name else ""
+    prev = f" · previously held by {esc(g.prev_owner_name)}" if g.prev_owner_name else ""
     st.caption(f"Steals: **{g.steals}**{limit}{prev}")
 
     cur = ctx.current_turn
     match cur:
         case Turn():
-            st.caption(f"Unwrap / Steal goes to the current turn: **{cur.name}**")
+            st.caption(f"Unwrap / Steal goes to the current turn: **{esc(cur.name)}**")
         case None:
             st.caption("No current turn — Unwrap / Steal unavailable.")
 
@@ -61,7 +65,7 @@ def render(ctx: Ctx) -> None:
             _steal_button(ctx, g, cur, turn_args, b2)
 
     with st.expander("Danger zone"):
-        if g.gifter_name and st.button(f"Remove {g.gifter_name} and their gift"):
+        if g.gifter_name and st.button(f"Remove {esc(g.gifter_name)} and their gift"):
             st.session_state.selected = None
             run(db.remove_player, g.gifter_id, ok="Removed.")
 
@@ -71,7 +75,9 @@ def _steal_button(ctx: Ctx, g: Gift, cur: Turn | None, turn_args, container) -> 
     if container.button(
         "Steal", type="primary", width="stretch", disabled=not cur or blocker is not None
     ):
-        run(db.steal, *turn_args, ok=f"{cur.name} stole it! {g.owner_name} goes next.")
+        victim = g.owner_name
+        ok = f"{cur.name} stole it! {victim} goes next." if victim else f"{cur.name} picked it up."
+        run(db.steal, *turn_args, ok=ok)
     match blocker:
         case StealBlock.LOCKED:
             st.caption("🔒 Locked — can't be stolen again.")

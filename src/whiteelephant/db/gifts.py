@@ -54,10 +54,14 @@ def steal(gift_id: int, edit: GiftEdit, player_id: int | None) -> None:
             s.add(queue.push_front(victim, kind))
 
 
-def release_gift(player_id: int) -> None:
-    """Admin: take away the gift a player holds."""
+def release_gift(player_id: int, give_turn: bool = False) -> None:
+    """Admin: take away the gift a player holds, optionally giving them the next turn."""
     with session() as s:
         gift = s.scalars(select(Gift).where(Gift.owner_id == player_id)).first()
         if gift is None:
             raise RuleError("That player doesn't hold a gift.")
+        if give_turn and settings.phase(s).is_over:
+            raise RuleError("The game is over.")
         gift.release()
+        if give_turn:
+            s.add(load_queue(s).push_front(player_id, TurnKind.MANUAL))

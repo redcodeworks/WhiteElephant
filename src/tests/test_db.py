@@ -85,3 +85,147 @@ def test_missing_database_and_folders_are_created(tmp_path, monkeypatch):
     assert path.exists()
     db.enroll("Ann", "h")  # tables exist and are usable
     assert [p.name for p in db.players()] == ["Ann"]
+
+
+def test_replacing_a_turn_is_not_supported():
+    pid = db.enroll("Ann", "h")
+    with pytest.raises(db.RuleError, match="Unknown position"):
+        db.insert_turn(pid, "replace")
+    assert len(db.turns()) == 1
+
+
+def test_release_gift_can_give_the_owner_the_next_turn():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    a, *_ = db.gifts()
+    db.unwrap(a.id, edit(a), ids["Ann"])
+    assert pending() == [("Bo", "initial"), ("Cy", "initial")]
+
+    db.release_gift(ids["Ann"], give_turn=True)
+    assert pending() == [("Ann", "manual"), ("Bo", "initial"), ("Cy", "initial")]
+    assert db.gifts()[0].owner_id is None
+
+    with pytest.raises(db.RuleError):
+        db.release_gift(ids["Ann"], give_turn=True)
+
+
+def test_release_gift_without_turn_leaves_the_queue_alone():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo")}
+    a, *_ = db.gifts()
+    db.unwrap(a.id, edit(a), ids["Ann"])
+    before = pending()
+    db.release_gift(ids["Ann"])
+    assert pending() == before
+
+
+def test_enrollment_is_closed_after_the_final_round_starts():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo")}
+    a, b = db.gifts()
+    db.unwrap(a.id, edit(a), ids["Ann"])
+    db.unwrap(b.id, edit(b), ids["Bo"])
+    db.start_final_round()
+    with pytest.raises(db.RuleError, match="closed"):
+        db.enroll("Late", "h")
+    db.end_game()
+    with pytest.raises(db.RuleError, match="closed"):
+        db.enroll("Late", "h")
+    db.reset_game()
+    db.enroll("Late", "h")
+    assert [p.name for p in db.players()] == ["Ann", "Bo", "Late"]
+
+
+# ---- API hardening (not reachable from the page, which always re-renders from the database) ----
+@pytest.mark.xfail(strict=True, reason="gap: unwrap() doesn't check the gift is still wrapped")
+def test_api_unwrap_of_an_unwrapped_gift_is_rejected():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    a, *_ = db.gifts()
+    db.unwrap(a.id, edit(a), ids["Ann"])
+    queue = pending()
+    with pytest.raises(db.RuleError):
+        db.unwrap(a.id, edit(a), ids["Ann"])
+    assert pending() == queue  # Bo's turn must not be consumed
+
+
+@pytest.mark.xfail(strict=True, reason="gap: steal()/unwrap() don't check it is the player's turn")
+def test_api_acting_out_of_turn_is_rejected():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    a, b, c = db.gifts()
+    with pytest.raises(db.RuleError):
+        db.unwrap(c.id, edit(c), ids["Cy"])  # it is Ann's turn
+
+
+# ---- removing players mid-game ----
+def finish_greedily():
+    """Play the rest of the game with the simplest legal moves; must never raise."""
+    for _ in range(500):
+        if db.phase() == "over":
+            return
+        cur = next((t for t in db.turns() if t.pending), None)
+        if cur is None:
+            db.start_final_round() if db.phase() == "main" else db.end_game()
+            continue
+        held = any(g.owner_id == cur.player_id for g in db.gifts())
+        wrapped = [g for g in db.gifts() if not g.unwrapped]
+        if db.phase() == "main" and wrapped and not held:
+            db.unwrap(wrapped[0].id, edit(wrapped[0]), cur.player_id)
+        else:
+            db.skip_turn(cur.id)
+    raise AssertionError("game did not finish")
+
+
+def foreign_key_problems() -> list:
+    import sqlite3
+
+    from whiteelephant import config
+
+    with sqlite3.connect(config.database_path()) as c:
+        return c.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_removing_the_current_player_hands_the_turn_to_the_next():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    db.remove_player(ids["Ann"])
+    assert pending() == [("Bo", "initial"), ("Cy", "initial")]
+    assert len(db.gifts()) == 2 and foreign_key_problems() == []
+    finish_greedily()
+
+
+def test_removing_a_player_who_holds_a_gift_leaves_it_ownerless_and_flagged():
+    from whiteelephant.models import game_problems
+
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    a, b, c = db.gifts()
+    db.unwrap(c.id, edit(c), ids["Ann"])  # Ann holds Cy's gift
+    db.remove_player(ids["Ann"])  # removes Ann, her own gift tile (a) and her turns
+    assert {g.id for g in db.gifts()} == {b.id, c.id}
+    assert next(g for g in db.gifts() if g.id == c.id).owner_id is None
+    assert foreign_key_problems() == []
+    assert "1 unwrapped gift(s) with no owner" in game_problems(db.players(), db.gifts())
+    finish_greedily()
+
+
+def test_removing_a_gifter_also_removes_the_gift_someone_else_holds():
+    """Characterization: the holder silently loses the gift. The end-game warning flags it."""
+    from whiteelephant.models import game_problems
+
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    a, b, c = db.gifts()
+    db.unwrap(c.id, edit(c), ids["Ann"])  # Ann holds the gift Cy brought
+    db.remove_player(ids["Cy"])  # Cy leaves: their gift tile goes too, even though Ann holds it
+    assert {g.id for g in db.gifts()} == {a.id, b.id}
+    giftless = [
+        m for m in game_problems(db.players(), db.gifts()) if m.startswith("Players without")
+    ]
+    assert giftless and "Ann" in giftless[0]
+    assert foreign_key_problems() == []
+    finish_greedily()
+
+
+def test_removing_a_steal_victim_drops_their_follow_up_turn():
+    ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
+    a, *_ = db.gifts()
+    db.unwrap(a.id, edit(a), ids["Ann"])
+    db.steal(a.id, edit(a), ids["Bo"])  # Ann is the victim and goes next
+    assert pending()[0] == ("Ann", "steal")
+    db.remove_player(ids["Ann"])
+    assert pending() == [("Cy", "initial")] and foreign_key_problems() == []
+    finish_greedily()

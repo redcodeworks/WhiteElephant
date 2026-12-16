@@ -95,14 +95,12 @@ def test_push_front_puts_victim_next():
     [
         (InsertMode.BEFORE, [9, 1, 2]),
         (InsertMode.AFTER, [1, 9, 2]),
-        (InsertMode.REPLACE, [9, 2]),
     ],
 )
 def test_insert_modes(mode, expected):
     queue = TurnQueue(turns(1, 2))
-    new, removed = queue.insert(9, mode)
-    assert [t.player_id for t in queue.pending] == expected
-    assert (removed is not None) == mode.replaces
+    new = queue.insert(9, mode)
+    assert [t.player_id for t in queue.pending] == expected  # no existing turn is ever removed
     assert new in queue.pending
 
 
@@ -135,3 +133,24 @@ def test_append_goes_last():
     queue = TurnQueue(turns(1, 2))
     queue.append(3)
     assert [t.player_id for t in queue.pending] == [1, 2, 3]
+
+
+# ---- game_problems ----
+def test_game_problems_flags_missing_gifts_and_leftovers():
+    from whiteelephant.models import Player, game_problems
+
+    players = [Player(id=1, name="Ann"), Player(id=2, name="Bo"), Player(id=3, name="Cy")]
+    ok = [Gift(id=i, owner_id=i, unwrapped=True) for i in (1, 2, 3)]
+    assert game_problems(players, ok) == []
+
+    broken = [
+        Gift(id=1, owner_id=None, unwrapped=True),  # released
+        Gift(id=2, owner_id=2, unwrapped=True),
+        Gift(id=3, owner_id=None, unwrapped=False),  # still wrapped
+    ]
+    problems = game_problems(players, broken)
+    assert problems == [
+        "Players without a gift: Ann, Cy",
+        "1 gift(s) still wrapped",
+        "1 unwrapped gift(s) with no owner",
+    ]

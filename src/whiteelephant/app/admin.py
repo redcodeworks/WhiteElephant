@@ -11,7 +11,6 @@ from .state import do_reset, run
 POSITIONS = {
     "Before current turn": InsertMode.BEFORE,
     "After current turn": InsertMode.AFTER,
-    "Replace current turn": InsertMode.REPLACE,
 }
 RESET_KEEP = "Reset game (keep players & hints)"
 RESET_WIPE = "Wipe everything (remove all players)"
@@ -52,12 +51,15 @@ def _release_gift(ctx: Ctx) -> None:
         return
     labels = {f"{g.owner_name} — {g.description or g.hint[:30] or 'gift'}": g for g in holders}
     pick = st.selectbox("Owner", list(labels), key="rel_who")
-    st.caption(
-        "The gift stays unwrapped but ownerless; the next Steal just claims it. "
-        "Use *Insert turn* if the player should go again."
-    )
+    st.caption("The gift stays unwrapped but ownerless; the next Steal just claims it.")
+    give_turn = st.checkbox("Give the owner the next turn", value=True, key="rel_turn")
     if st.button("Remove gift from owner", width="stretch"):
-        run(db.release_gift, labels[pick].owner_id, ok="Gift removed from its owner.")
+        run(
+            db.release_gift,
+            labels[pick].owner_id,
+            give_turn,
+            ok="Gift removed from its owner." + (" They go next." if give_turn else ""),
+        )
 
 
 def _lock_toggle(ctx: Ctx) -> None:

@@ -59,17 +59,15 @@ class TurnQueue:
         front = min((t.seq for t in self.pending), default=1)
         return self._add(Turn(player_id=player_id, seq=front - 1, kind=kind))
 
-    def insert(self, player_id: int, mode: InsertMode) -> tuple[Turn, Turn | None]:
-        """Insert a manual turn. Returns ``(new_turn, removed_turn_or_None)``."""
+    def insert(self, player_id: int, mode: InsertMode) -> Turn:
+        """Insert a manual turn before or after the current turn. Existing turns are kept."""
         queue = self.pending
         base = queue[0].seq if queue else 1
-        removed = queue.pop(0) if mode.replaces and queue else None
         new = Turn(player_id=player_id, seq=0, kind=TurnKind.MANUAL)
         queue.insert(mode.position(len(queue)), new)
         for seq, turn in enumerate(queue, base):
             turn.seq = seq
-        self._turns = [t for t in self._turns if t is not removed]
-        return self._add(new), removed
+        return self._add(new)
 
     def shuffle(self) -> None:
         """Randomize the pending original turns among the positions they already occupy."""

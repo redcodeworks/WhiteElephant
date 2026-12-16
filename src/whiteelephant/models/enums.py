@@ -33,11 +33,6 @@ class InsertMode(StrEnum):
 
     BEFORE = "before"
     AFTER = "after"
-    REPLACE = "replace"
-
-    @property
-    def replaces(self) -> bool:
-        return self is InsertMode.REPLACE
 
     def position(self, queue_length: int) -> int:
         """Index in the pending queue (0 is the current turn) where the new turn goes."""
