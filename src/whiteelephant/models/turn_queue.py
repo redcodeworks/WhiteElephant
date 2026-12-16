@@ -35,6 +35,14 @@ class TurnQueue:
     def current(self) -> Turn | None:
         return next(iter(self.pending), None)
 
+    def require_turn(self, player_id: int | None) -> None:
+        """Raise unless it is this player's turn (the first pending turn)."""
+        current = self.current
+        if current is None:
+            raise RuleError("There is no current turn.")
+        if current.player_id != player_id:
+            raise RuleError(f"It's {current.name}'s turn.")
+
     def _add(self, turn: Turn) -> Turn:
         self._turns.append(turn)
         return turn

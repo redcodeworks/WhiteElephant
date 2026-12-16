@@ -233,13 +233,11 @@ def test_a_stale_tab_cannot_unwrap_an_already_unwrapped_gift(at):
     assert after == before
 
 
-@pytest.mark.xfail(
-    strict=True, reason="gap: Save lets you set an owner on a gift that is still wrapped"
-)
 def test_save_cannot_assign_an_owner_to_a_wrapped_gift(at):
     a, *_ = start(at, "Ann", "Bo")
     select(at, a)
     owner = next(s for s in at.selectbox if s.key and s.key.startswith(f"owner_{a}_"))
     owner.set_value("Bo")
     click(at, "Save")
-    assert db.gifts()[0].owner_id is None or db.gifts()[0].unwrapped
+    assert "Unwrap the gift before giving it an owner." in messages(at.error)
+    assert db.gifts()[0].owner_id is None

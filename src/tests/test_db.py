@@ -133,8 +133,8 @@ def test_enrollment_is_closed_after_the_final_round_starts():
     assert [p.name for p in db.players()] == ["Ann", "Bo", "Late"]
 
 
-# ---- API hardening (not reachable from the page, which always re-renders from the database) ----
-@pytest.mark.xfail(strict=True, reason="gap: unwrap() doesn't check the gift is still wrapped")
+# ---- API hardening (the page re-renders from the database on every click, but the API
+# should be safe on its own) ----
 def test_api_unwrap_of_an_unwrapped_gift_is_rejected():
     ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
     a, *_ = db.gifts()
@@ -145,7 +145,6 @@ def test_api_unwrap_of_an_unwrapped_gift_is_rejected():
     assert pending() == queue  # Bo's turn must not be consumed
 
 
-@pytest.mark.xfail(strict=True, reason="gap: steal()/unwrap() don't check it is the player's turn")
 def test_api_acting_out_of_turn_is_rejected():
     ids = {n: db.enroll(n, "h") for n in ("Ann", "Bo", "Cy")}
     a, b, c = db.gifts()

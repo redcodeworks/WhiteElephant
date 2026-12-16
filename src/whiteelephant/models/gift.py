@@ -89,6 +89,8 @@ class Gift(SQLModel, table=True):
 
     def save(self, edit: GiftEdit, held: Gift | None) -> None:
         """Apply the form, including the owner chosen in it. ``held``: gift that owner holds."""
+        if edit.owner_id and not self.unwrapped:
+            raise RuleError("Unwrap the gift before giving it an owner.")
         if edit.owner_id and held:
             raise RuleError("That player already holds another gift.")
         self._apply(edit, edit.owner_id)
@@ -97,6 +99,8 @@ class Gift(SQLModel, table=True):
         """The given player unwraps the gift and becomes its owner."""
         if not player_id:
             raise RuleError("Pick the owner before unwrapping.")
+        if self.unwrapped:
+            raise RuleError("That gift is already unwrapped.")
         if held:
             raise RuleError("That player already holds another gift.")
         self._apply(edit, player_id)

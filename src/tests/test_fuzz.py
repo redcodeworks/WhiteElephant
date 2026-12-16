@@ -98,6 +98,28 @@ class GameMachine(RuleBasedStateMachine):
             db.save_gift, g.id, GiftEdit(gifter_id=g.gifter_id, hint="x", owner_id=g.owner_id)
         )
 
+    @precondition(lambda self: bool(db.gifts()) and bool(db.players()))
+    @rule(i=st.integers(0, 40), j=st.integers(0, 40))
+    def save_with_any_owner(self, i, j):
+        """What the details pane's Save does when you pick any owner in the dropdown."""
+        gifts, players = db.gifts(), db.players()
+        g = gifts[i % len(gifts)]
+        owner = players[j % len(players)].id
+        self.attempt(db.save_gift, g.id, GiftEdit(gifter_id=g.gifter_id, hint="x", owner_id=owner))
+
+    @precondition(lambda self: bool(db.gifts()) and bool(db.players()))
+    @rule(i=st.integers(0, 40), j=st.integers(0, 40), steal=st.booleans())
+    def act_out_of_turn(self, i, j, steal):
+        """Only the player whose turn it is may unwrap or steal; anyone else must be refused."""
+        gifts, players = db.gifts(), db.players()
+        cur = self.current()
+        others = [p for p in players if cur is None or p.id != cur.player_id]
+        if not others:
+            return
+        g, who = gifts[i % len(gifts)], others[j % len(others)]
+        with pytest.raises(db.RuleError):
+            (db.steal if steal else db.unwrap)(g.id, edit(g), who.id)
+
     @precondition(lambda self: bool(db.players()))
     @rule(i=st.integers(0, 40))
     def remove_player(self, i):
@@ -168,28 +190,13 @@ class GameMachine(RuleBasedStateMachine):
             assert not g.final_stolen or g.steals >= 1
 
     @invariant()
+    def wrapped_gifts_have_no_owner(self):
+        assert all(g.owner_id is None for g in db.gifts() if not g.unwrapped)
+
+    @invariant()
     def pending_turns_have_distinct_positions(self):
         seqs = [t.seq for t in db.turns() if t.pending]
         assert len(seqs) == len(set(seqs)), f"duplicate positions in the queue: {sorted(seqs)}"
-
-
-class StrictGameMachine(GameMachine):
-    """Adds Save with an arbitrary owner (reachable from the page) and a stricter invariant."""
-
-    @precondition(lambda self: bool(db.gifts()) and bool(db.players()))
-    @rule(i=st.integers(0, 40), j=st.integers(0, 40))
-    def save_with_any_owner(self, i, j):
-        gifts, players = db.gifts(), db.players()
-        g = gifts[i % len(gifts)]
-        self.attempt(
-            db.save_gift,
-            g.id,
-            GiftEdit(gifter_id=g.gifter_id, hint="x", owner_id=players[j % len(players)].id),
-        )
-
-    @invariant()
-    def wrapped_gifts_have_no_owner(self):
-        assert all(g.owner_id is None for g in db.gifts() if not g.unwrapped)
 
 
 # derandomize: the same sequences every run, so CI is stable (raise max_examples to dig deeper)
@@ -197,9 +204,5 @@ FUZZ = settings(
     max_examples=25, stateful_step_count=35, deadline=None, database=None, derandomize=True
 )
 GameMachine.TestCase.settings = FUZZ
-StrictGameMachine.TestCase.settings = FUZZ
 
 TestGameMachine = GameMachine.TestCase
-TestStrictGameMachine = pytest.mark.xfail(
-    strict=True, reason="gap: Save can give a still-wrapped gift an owner"
-)(StrictGameMachine.TestCase)

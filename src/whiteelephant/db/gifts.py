@@ -31,14 +31,18 @@ def unwrap(gift_id: int, edit: GiftEdit, player_id: int | None) -> None:
     """The player whose turn it is unwraps the gift and becomes its owner."""
     with session() as s:
         gift = s.get_one(Gift, gift_id)
+        queue = load_queue(s)
+        queue.require_turn(player_id)
         gift.unwrap_by(player_id, edit, _held_by(s, player_id, gift.id))
-        load_queue(s).complete_for(player_id)
+        queue.complete_for(player_id)
 
 
 def steal(gift_id: int, edit: GiftEdit, player_id: int | None) -> None:
     """Move a gift to the player whose turn it is; the previous owner goes next."""
     with session() as s:
         gift = s.get_one(Gift, gift_id)
+        queue = load_queue(s)
+        queue.require_turn(player_id)
         phase = settings.phase(s)
         victim = gift.steal_by(
             player_id,
@@ -47,7 +51,6 @@ def steal(gift_id: int, edit: GiftEdit, player_id: int | None) -> None:
             settings.lock_enabled(s),
             _held_by(s, player_id, gift.id),
         )
-        queue = load_queue(s)
         queue.complete_for(player_id)
         if victim is not None:  # an ownerless gift (released by admin) is a plain pickup
             kind = TurnKind.FINAL if phase.is_final else TurnKind.STEAL
