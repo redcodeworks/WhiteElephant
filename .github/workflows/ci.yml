@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Lint
+        run: |
+          uv run ruff check src
+          uv run ruff format --check src
+      - name: Test
+        run: uv run pytest -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: white-elephant:ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test - database is created in the mounted volume
+        run: |
+          mkdir -p "$RUNNER_TEMP/data" && chmod 777 "$RUNNER_TEMP/data"
+          docker run --rm \
+            -v "$RUNNER_TEMP/data:/data" \
+            -e DATABASE_PATH=/data/ci-game.db \
+            "$IMAGE" \
+            python -c "from whiteelephant import db; db.init(); db.enroll('CI', 'hint'); print([p.name for p in db.players()])"
+          test -s "$RUNNER_TEMP/data/ci-game.db"
+      - name: Smoke test - server starts and reports healthy
+        run: |
+          docker run -d --name we -p 8501:8501 \
+            -v "$RUNNER_TEMP/data:/data" \
+            -e DATABASE_PATH=/data/ci-game.db \
+            "$IMAGE"
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8501/_stcore/health && exit 0
+            sleep 2
+          done
+          docker logs we
+          exit 1
