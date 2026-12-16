@@ -36,6 +36,7 @@ jobs:
       IMAGE: white-elephant:ci
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3   # lets the amd64 runner build/run arm64 images
       - uses: docker/setup-buildx-action@v3
       - name: Build image
         uses: docker/build-push-action@v6
@@ -68,6 +69,18 @@ jobs:
           docker logs we
           exit 1
 
+      - name: Smoke test - the arm64 image builds and runs (Apple Silicon)
+        run: |
+          docker buildx build --platform linux/arm64 --load -t "$IMAGE-arm64" \
+            --cache-from type=gha --cache-to type=gha,mode=max .
+          mkdir -p "$RUNNER_TEMP/data-arm" && chmod 777 "$RUNNER_TEMP/data-arm"
+          docker run --rm --platform linux/arm64 \
+            -v "$RUNNER_TEMP/data-arm:/data" \
+            -e DATABASE_PATH=/data/arm.db \
+            "$IMAGE-arm64" \
+            python -c "import platform, streamlit; from whiteelephant import db; db.init(); db.enroll('ARM', 'hint'); print(platform.machine(), streamlit.__version__, [p.name for p in db.players()])"
+          test -s "$RUNNER_TEMP/data-arm/arm.db"
+
       # Publish only from pushes (not pull requests): ghcr.io/<owner>/<repo>:latest and :sha-<commit>
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -90,6 +103,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
