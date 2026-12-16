@@ -30,7 +30,7 @@ def _tile_text(ctx: Ctx, g: Gift) -> tuple[str, str]:
             locked = g.is_locked(ctx.phase, ctx.lock_on)
             marks = (" 🔒" if locked else "") + (" ✋" if g.final_stolen else "")
             info = [
-                f"**Owner:** {esc(g.owner_name or '—')",
+                f"**Owner:** {esc(g.owner_name or '—')}",
                 gifter,
                 f"**Steals:** {g.steals}{marks}",
             ]
